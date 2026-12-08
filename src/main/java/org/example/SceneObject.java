@@ -77,10 +77,11 @@ public abstract class SceneObject {
         );
 
         // Set OpenGL state based on the geometry type.
+        //TODO: figure out why some geometry is cw and some is ccw
         if (drawMode == GL_TRIANGLES) {
-            glEnable(GL_CULL_FACE);
-            glCullFace(GL_BACK);
-            glFrontFace(GL_CW);
+//            glEnable(GL_CULL_FACE);
+//            glCullFace(GL_BACK);
+//            glFrontFace(GL_CW);
         } else {
             glDisable(GL_CULL_FACE);
         }

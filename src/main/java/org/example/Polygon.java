@@ -1,5 +1,6 @@
 package org.example;
 
+import org.example.database.Node;
 import org.example.database.Way;
 import org.example.OSMWayRenderer.WayType;
 import org.joml.Vector3f;

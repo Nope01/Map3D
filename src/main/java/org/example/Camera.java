@@ -46,10 +46,10 @@ public class Camera {
         right = new Vector3f();
         up = new Vector3f();
 
-        moveSpeed = 0.1f;
+        moveSpeed = 1.0f;
         rotateSpeed = 1.0f;
         mouseSensitivity = 0.05f;
-        panSensitivity = 0.01f;
+        panSensitivity = 1.0f;
 
         projectionMatrix = new Matrix4f();
         updateProjection(width, height);

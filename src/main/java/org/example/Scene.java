@@ -24,7 +24,8 @@ public class Scene {
     private void setupScene(int width, int height) {
         camera = new Camera(width, height, window);
         //7 digits for x (lon), 6 digits for y (lat)
-        camera.setPosition(1511588, -338141, 100);
+        //camera.setPosition(1511588, -338141, 300);
+        camera.setPosition(0, 0, 3000);
 
         List<Way> ways = DbAccess.getAllWaysAroundAPoint(
                 -33.814215364215464,
@@ -33,7 +34,7 @@ public class Scene {
                 List.of("highway", "building", "leisure")
         );
         for (Way way : ways) {
-            System.out.println(way.toString());
+            //System.out.println(way.toString());
 
             Polygon polygon = new Polygon(shaderProgramCache, way);
             for (Tag tag : way.tags) {
