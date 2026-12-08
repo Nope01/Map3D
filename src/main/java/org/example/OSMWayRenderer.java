@@ -119,5 +119,3 @@ public class OSMWayRenderer {
         );
     }
 
-    private static WayGeometry (create)
-}
