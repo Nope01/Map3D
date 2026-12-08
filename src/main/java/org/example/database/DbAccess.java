@@ -137,7 +137,7 @@ public class DbAccess {
                 lat,
                 lon,
                 1000,
-                "{\"highway\":\"tertiary\"}"
+                List.of("highway")
         );
     }
 
@@ -146,7 +146,7 @@ public class DbAccess {
             double lat,
             double lon,
             double radius,
-            String tagFilter
+            List<String> tagKeys
     ) {
 
         List<Way> ways = new ArrayList<>();
@@ -163,7 +163,7 @@ public class DbAccess {
                     lat,
                     lon,
                     radius,
-                    tagFilter
+                    tagKeys
             );
 
             if (ways.isEmpty()) {
@@ -207,7 +207,7 @@ public class DbAccess {
             double lat,
             double lon,
             double radius,
-            String tagFilter
+            List<String> tagKeys
     ) throws SQLException {
 
         String sql = """
@@ -234,7 +234,7 @@ public class DbAccess {
                 ?
             )
 
-            AND jsonb_exists(w.tags, ?)
+            AND w.tags ??| ?
 
             ORDER BY w.id
             """;
@@ -251,7 +251,7 @@ public class DbAccess {
             stmt.setDouble(3, radius);
 
             // Example: {"highway":"tertiary"}
-            stmt.setString(4, tagFilter);
+            stmt.setArray(4, connection.createArrayOf("text", tagKeys.toArray(new String[0])));
 
             try (ResultSet rs = stmt.executeQuery()) {
 

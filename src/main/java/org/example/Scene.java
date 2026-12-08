@@ -1,6 +1,7 @@
 package org.example;
 
 import org.example.database.DbAccess;
+import org.example.database.Tag;
 import org.example.database.Way;
 import org.example.shapes.Triangle;
 
@@ -28,12 +29,24 @@ public class Scene {
         List<Way> ways = DbAccess.getAllWaysAroundAPoint(
                 -33.814215364215464,
                 151.16991217659032,
-                500,
-                "highway"
+                1000,
+                List.of("highway", "building", "leisure")
         );
         for (Way way : ways) {
             System.out.println(way.toString());
+
             Polygon polygon = new Polygon(shaderProgramCache, way);
+            for (Tag tag : way.tags) {
+                if (tag.key.equals("building")) {
+                    polygon.setColor(1.0f, 0.0f, 0.0f);
+                }
+                if (tag.tag.equals("leisure")) {
+                    polygon.setColor(0.0f, 1.0f, 0.0f);
+                }
+                if (tag.key.equals("highway")) {
+                    polygon.setColor(0.0f, 0.0f, 1.0f);
+                }
+            }
             objects.add(polygon);
         }
 

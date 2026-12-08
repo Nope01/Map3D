@@ -118,4 +118,6 @@ public class OSMWayRenderer {
                 WayType.LINE
         );
     }
+
+    private static WayGeometry (create)
 }

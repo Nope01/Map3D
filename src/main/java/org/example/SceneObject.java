@@ -3,6 +3,7 @@ package org.example;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
+import org.joml.Vector4f;
 
 import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL15.glGenBuffers;
@@ -27,6 +28,7 @@ public abstract class SceneObject {
     protected Vector3f position;
     protected Vector3f rotation;
     protected Vector3f scale;
+    protected Vector4f color;
 
     protected Matrix4f localMatrix;
     protected Matrix4f worldMatrix;
@@ -36,6 +38,7 @@ public abstract class SceneObject {
         position = new Vector3f(0, 0, 0);
         rotation = new Vector3f(0, 0, 0);
         scale = new Vector3f(1, 1, 1);
+        color = new Vector4f(1.0f, 0.5f, 0.2f, 1.0f);
 
         localMatrix = new Matrix4f();
         worldMatrix = new Matrix4f();
@@ -60,6 +63,10 @@ public abstract class SceneObject {
     public void render() {
 
         glUseProgram(shaderProgram);
+
+        int vertexColorLoc = glGetUniformLocation(shaderProgram, "vertexColor");
+        glUniform4f(vertexColorLoc, color.x, color.y, color.z, 1.0f);
+
 
         int modelLoc = glGetUniformLocation(shaderProgram, "model");
 
@@ -147,5 +154,9 @@ public abstract class SceneObject {
 
     public void setPosition(Vector3fc position) {
         this.position.set(position);
+    }
+
+    public void setColor(float r, float g, float b) {
+        color.set(r, g, b, 1.0f);
     }
 }
