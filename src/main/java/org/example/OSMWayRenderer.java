@@ -36,7 +36,7 @@ public class OSMWayRenderer {
     /**
      * Creates geometry from an OSM way.
      *
-     * @param nodes Ordered way nodes.
+     * @param nodes  Ordered way nodes.
      * @param closed Whether the original OSM way is closed.
      */
     public static WayGeometry createGeometry(
@@ -118,4 +118,5 @@ public class OSMWayRenderer {
                 WayType.LINE
         );
     }
+}
 
