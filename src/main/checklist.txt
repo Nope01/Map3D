@@ -1,0 +1,10 @@
+todo: refactor OSMWayRenderer and PolygonTriangulator to consolidate geometry calculations
+todo: refactor node and way to contain OSM data, wayType and a Polygon. Ways will be rendered IF they have valid geometry
+todo: way will always try to make a polygon to store
+todo: update camera position based on centre point of query
+todo: get centre point of queried features
+todo: moving the camera adds new tiles to the list of ways to be rendered
+todo: add ImGui to have interactability
+todo: add queries for map features and post codes to start with
+todo: improve way to colour code features statically
+todo: add toString methods to node, way, tag, and sceneobject
