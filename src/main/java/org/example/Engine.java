@@ -85,6 +85,8 @@ public class Engine {
         glfwSetFramebufferSizeCallback(window, (window, width, height) -> {
             if (width > 0 && height > 0) {
                 glViewport(0, 0, width, height);
+                // Keep the projection (and so the culling frustum) matching the window.
+                scene.getCamera().resize(width, height);
             }
         });
 
@@ -93,6 +95,9 @@ public class Engine {
     private void loop() {
         IntBuffer widthBuf = BufferUtils.createIntBuffer(1);
         IntBuffer heightBuf = BufferUtils.createIntBuffer(1);
+
+        long statsStartTime = System.currentTimeMillis();
+        int framesSinceStats = 0;
 
         while (!glfwWindowShouldClose(window)) {
             glfwGetFramebufferSize(window, widthBuf, heightBuf);
@@ -125,10 +130,23 @@ public class Engine {
 
             glfwSwapBuffers(window);
             glfwPollEvents();
+
+            // Once a second: FPS and how many meshes survived frustum culling.
+            framesSinceStats++;
+            long statsElapsed = time - statsStartTime;
+            if (statsElapsed >= 1000) {
+                float fps = framesSinceStats * 1000f / statsElapsed;
+                glfwSetWindowTitle(window, String.format(
+                        "Map 3D - %.0f FPS - meshes drawn %d / %d",
+                        fps, scene.getMeshesDrawnLastFrame(), scene.getMeshCount()));
+                statsStartTime = time;
+                framesSinceStats = 0;
+            }
         }
     }
 
     private void cleanup() {
+        scene.cleanup();
         glfwDestroyWindow(window);
         glfwTerminate();
     }

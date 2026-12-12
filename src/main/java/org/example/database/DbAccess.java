@@ -1,6 +1,9 @@
 
 package org.example.database;
 
+import org.example.Projection;
+import org.joml.Vector3d;
+
 import java.sql.*;
 import java.util.*;
 
@@ -142,10 +145,38 @@ public class DbAccess {
     }
 
 
+    /**
+     * Gets all ways inside a square centred on a point.
+     *
+     * @param halfSize Distance in world metres (Web Mercator) from the point to each edge.
+     */
     public static List<Way> getAllWaysAroundAPoint(
             double lat,
             double lon,
-            double radius,
+            double halfSize,
+            List<String> tagKeys
+    ) {
+        Vector3d centre = Projection.toWorld(lat, lon);
+
+        return getAllWaysInBounds(
+                Projection.toLat(centre.y - halfSize),
+                Projection.toLon(centre.x - halfSize),
+                Projection.toLat(centre.y + halfSize),
+                Projection.toLon(centre.x + halfSize),
+                tagKeys
+        );
+    }
+
+
+    /**
+     * Gets all ways that intersect a lat/lon rectangle (a tile), with their nodes populated.
+     * Safe to call from any thread: each call opens its own connection.
+     */
+    public static List<Way> getAllWaysInBounds(
+            double minLat,
+            double minLon,
+            double maxLat,
+            double maxLon,
             List<String> tagKeys
     ) {
 
@@ -157,12 +188,13 @@ public class DbAccess {
                 return ways;
             }
 
-            //Get ways around a point
-            ways = getNearbyWays(
+            //Get ways intersecting the rectangle
+            ways = getWaysInBounds(
                     connection,
-                    lat,
-                    lon,
-                    radius,
+                    minLat,
+                    minLon,
+                    maxLat,
+                    maxLon,
                     tagKeys
             );
 
@@ -194,7 +226,7 @@ public class DbAccess {
         } catch (SQLException e) {
 
             System.err.println(
-                    "Error retrieving nearby ways: " + e.getMessage()
+                    "Error retrieving ways in bounds: " + e.getMessage()
             );
 
             return new ArrayList<>();
@@ -202,11 +234,12 @@ public class DbAccess {
     }
 
 
-    private static List<Way> getNearbyWays(
+    private static List<Way> getWaysInBounds(
             Connection connection,
-            double lat,
-            double lon,
-            double radius,
+            double minLat,
+            double minLon,
+            double maxLat,
+            double maxLon,
             List<String> tagKeys
     ) throws SQLException {
 
@@ -225,13 +258,9 @@ public class DbAccess {
 
             WHERE w.geom IS NOT NULL
 
-            AND ST_DWithin(
-                w.geom::geography,
-                ST_SetSRID(
-                    ST_MakePoint(?, ?),
-                    4326
-                )::geography,
-                ?
+            AND ST_Intersects(
+                w.geom,
+                ST_MakeEnvelope(?, ?, ?, ?, 4326)
             )
 
             AND w.tags ??| ?
@@ -239,66 +268,76 @@ public class DbAccess {
             ORDER BY w.id
             """;
 
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+
+            // ST_MakeEnvelope(xmin, ymin, xmax, ymax): longitude first.
+            stmt.setDouble(1, minLon);
+            stmt.setDouble(2, minLat);
+            stmt.setDouble(3, maxLon);
+            stmt.setDouble(4, maxLat);
+
+            // Example: {"highway":"tertiary"}
+            stmt.setArray(5, connection.createArrayOf("text", tagKeys.toArray(new String[0])));
+
+            return readWays(stmt);
+        }
+    }
+
+
+    /**
+     * Builds Way objects from rows of (id, nodes, tag_key, tag_value).
+     * Each way appears once per tag, so rows are grouped by way id.
+     */
+    private static List<Way> readWays(PreparedStatement stmt) throws SQLException {
+
         // LinkedHashMap maintains the order of retrieved ways.
         Map<String, Way> wayMap = new LinkedHashMap<>();
 
-        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+        try (ResultSet rs = stmt.executeQuery()) {
 
-            // Longitude first, latitude second.
-            stmt.setDouble(1, lon);
-            stmt.setDouble(2, lat);
+            while (rs.next()) {
 
-            stmt.setDouble(3, radius);
+                String wayID = rs.getString("id");
 
-            // Example: {"highway":"tertiary"}
-            stmt.setArray(4, connection.createArrayOf("text", tagKeys.toArray(new String[0])));
+                Way way = wayMap.get(wayID);
 
-            try (ResultSet rs = stmt.executeQuery()) {
+                // Only construct the Way once.
+                if (way == null) {
 
-                while (rs.next()) {
+                    Array sqlNodes = rs.getArray("nodes");
 
-                    String wayID = rs.getString("id");
+                    List<String> nodeIDs = new ArrayList<>();
 
-                    Way way = wayMap.get(wayID);
+                    try {
 
-                    // Only construct the Way once.
-                    if (way == null) {
+                        Object[] nodeArray =
+                                (Object[]) sqlNodes.getArray();
 
-                        Array sqlNodes = rs.getArray("nodes");
-
-                        List<String> nodeIDs = new ArrayList<>();
-
-                        try {
-
-                            Object[] nodeArray =
-                                    (Object[]) sqlNodes.getArray();
-
-                            for (Object nodeID : nodeArray) {
-                                nodeIDs.add(
-                                        String.valueOf(nodeID)
-                                );
-                            }
-
-                        } finally {
-                            sqlNodes.free();
+                        for (Object nodeID : nodeArray) {
+                            nodeIDs.add(
+                                    String.valueOf(nodeID)
+                            );
                         }
 
-                        way = new Way(
-                                wayID,
-                                nodeIDs,
-                                new ArrayList<>()
-                        );
-
-                        wayMap.put(wayID, way);
+                    } finally {
+                        sqlNodes.free();
                     }
 
-                    // Each way can have multiple tags.
-                    String tagKey = rs.getString("tag_key");
-                    String tagValue = rs.getString("tag_value");
+                    way = new Way(
+                            wayID,
+                            nodeIDs,
+                            new ArrayList<>()
+                    );
 
-                    if (tagKey != null) {
-                        way.tags.add(new Tag(tagKey, tagValue));
-                    }
+                    wayMap.put(wayID, way);
+                }
+
+                // Each way can have multiple tags.
+                String tagKey = rs.getString("tag_key");
+                String tagValue = rs.getString("tag_value");
+
+                if (tagKey != null) {
+                    way.tags.add(new Tag(tagKey, tagValue));
                 }
             }
         }

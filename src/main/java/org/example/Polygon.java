@@ -43,8 +43,8 @@ public class Polygon extends SceneObject {
         this.type = geometry.type;
 
         configureDrawMode();
-
-        bindGeometry();
+        // No GL calls here: this constructor may run on a worker thread.
+        // Call upload() on the render thread before the polygon is drawn.
     }
     public Polygon(ShaderProgramCache shaderProgramCache, String wayID) {
         this(shaderProgramCache, new Way(wayID));
@@ -77,8 +77,6 @@ public class Polygon extends SceneObject {
         this.type = type;
 
         configureDrawMode();
-
-        bindGeometry();
     }
 
 

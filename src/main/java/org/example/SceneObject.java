@@ -19,6 +19,8 @@ public abstract class SceneObject {
     protected int shaderProgram;
 
     protected transient int vaoId, vboId;
+    // True once the geometry has been sent to the GPU (render thread only).
+    protected boolean uploaded = false;
 
     protected float[] verticesFloat;
     protected int[] indices;
@@ -69,6 +71,10 @@ public abstract class SceneObject {
     }
 
     public void render(Camera camera) {
+
+        if (!uploaded) {
+            return;
+        }
 
         glUseProgram(shaderProgram);
 
@@ -135,6 +141,19 @@ public abstract class SceneObject {
         return drawModeOption;
     }
 
+    /**
+     * Sends the geometry to the GPU. Must be called on the thread that owns the GL context.
+     */
+    public void upload() {
+        if (!uploaded) {
+            bindGeometry();
+        }
+    }
+
+    public boolean isUploaded() {
+        return uploaded;
+    }
+
     public void bindGeometry() {
 
         vaoId = glGenVertexArrays();
@@ -145,6 +164,7 @@ public abstract class SceneObject {
         ObjectUtils.bindIndicesList(indices);
 
         glBindVertexArray(0);
+        uploaded = true;
     }
 
     @Override
