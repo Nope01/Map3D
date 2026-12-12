@@ -23,7 +23,7 @@ public abstract class SceneObject {
     protected int[] indices;
 
     // Determines how this object is rendered.
-    protected int drawMode = GL_TRIANGLES;
+    protected int drawModeOption = GL_TRIANGLES;
 
     protected Vector3f position;
     protected Vector3f rotation;
@@ -78,7 +78,7 @@ public abstract class SceneObject {
 
         // Set OpenGL state based on the geometry type.
         //TODO: figure out why some geometry is cw and some is ccw
-        if (drawMode == GL_TRIANGLES) {
+        if (drawModeOption == GL_TRIANGLES) {
 //            glEnable(GL_CULL_FACE);
 //            glCullFace(GL_BACK);
 //            glFrontFace(GL_CW);
@@ -89,7 +89,7 @@ public abstract class SceneObject {
         glBindVertexArray(vaoId);
 
         glDrawElements(
-                drawMode,
+                drawModeOption,
                 indices.length,
                 GL_UNSIGNED_INT,
                 0
@@ -110,12 +110,12 @@ public abstract class SceneObject {
      * GL_LINES     - individual line segments
      * GL_LINE_STRIP - connected line segments
      */
-    public void setDrawMode(int drawMode) {
-        this.drawMode = drawMode;
+    public void setDrawModeOption(int drawModeOption) {
+        this.drawModeOption = drawModeOption;
     }
 
-    public int getDrawMode() {
-        return drawMode;
+    public int getDrawModeOption() {
+        return drawModeOption;
     }
 
     public void bindGeometry() {

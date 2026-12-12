@@ -1,8 +1,7 @@
 package org.example;
 
-import org.example.database.Node;
 import org.example.database.Way;
-import org.example.OSMWayRenderer.WayType;
+import org.example.OSMWayRenderer.*;
 import org.joml.Vector3f;
 
 import java.util.List;
@@ -20,7 +19,7 @@ public class Polygon extends SceneObject {
         boolean closed = isClosedWay(nodes);
 
         OSMWayRenderer.WayGeometry geometry =
-                new OSMWayRenderer().createGeometry(nodes, closed);
+                OSMWayRenderer.createGeometry(nodes, closed);
 
         this.verticesFloat = geometry.vertices;
         this.indices = geometry.indices;
@@ -71,11 +70,11 @@ public class Polygon extends SceneObject {
         switch (type) {
 
             case POLYGON:
-                setDrawMode(GL_TRIANGLES);
+                setDrawModeOption(GL_TRIANGLES);
                 break;
 
             case LINE:
-                setDrawMode(GL_LINES);
+                setDrawModeOption(GL_LINES);
                 break;
 
             default:
