@@ -22,14 +22,15 @@ public class Scene {
     }
 
     private void setupScene(int width, int height) {
+        double lat = -33.814215364215464;
+        double lon = 151.16991217659032;
+
         camera = new Camera(width, height, window);
-        //7 digits for x (lon), 6 digits for y (lat)
-        //camera.setPosition(1511588, -338141, 300);
-        camera.setPosition(0, 0, 4000);
+        camera.moveTo(lat, lon, 4000);
 
         List<Way> ways = DbAccess.getAllWaysAroundAPoint(
-                -33.814215364215464,
-                151.16991217659032,
+                lat,
+                lon,
                 2000,
                 List.of("highway", "building", "amenity")
         );
@@ -70,7 +71,7 @@ public class Scene {
 
     public void render() {
         for (Polygon polygon : objects) {
-            polygon.render();
+            polygon.render(camera);
         }
     }
 

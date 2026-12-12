@@ -4,12 +4,14 @@ package org.example;
 
 import org.joml.Matrix4f;
 import org.joml.Vector2f;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import static org.lwjgl.glfw.GLFW.*;
 
 public class Camera {
-    private Vector3f position;
+    // Real world position (metres, Web Mercator). Double so it stays precise at large coordinates.
+    private Vector3d position;
     private Vector2f rotation;
     private Matrix4f viewMatrix;
     private Matrix4f projectionMatrix;
@@ -36,7 +38,7 @@ public class Camera {
     private long window;
 
     public Camera(int width, int height, long window) {
-        position = new Vector3f();
+        position = new Vector3d();
         rotation = new Vector2f();
         viewMatrix = new Matrix4f();
         invViewMatrix = new Matrix4f();
@@ -138,10 +140,11 @@ public class Camera {
     }
 
     private void recalculate() {
+        // Rotation only: the camera sits at the origin of camera-relative space.
+        // Objects are translated by (worldOrigin - camera position) in SceneObject.render.
         viewMatrix.identity()
                 .rotateX(rotation.x)
-                .rotateY(rotation.y)
-                .translate(-position.x, -position.y, -position.z);
+                .rotateY(rotation.y);
         invViewMatrix.set(viewMatrix).invert();
         invProjMatrix.set(projectionMatrix).invert();
     }
@@ -149,12 +152,23 @@ public class Camera {
     public Matrix4f getViewMatrix() { return viewMatrix; }
     public Matrix4f getProjectionMatrix() { return projectionMatrix; }
 
-    public void setPosition(Vector3f position) {
+    public void setPosition(Vector3d position) {
         this.position.set(position);
         recalculate();
     }
-    public void setPosition(float x, float y, float z) {
+    public void setPosition(double x, double y, double z) {
         this.position.set(x, y, z);
+        recalculate();
+    }
+
+    /**
+     * Moves the camera above the given real-world coordinates.
+     *
+     * @param altitude Height above the map in metres.
+     */
+    public void moveTo(double lat, double lon, double altitude) {
+        Projection.toWorld(lat, lon, position);
+        position.z = altitude;
         recalculate();
     }
 
@@ -163,7 +177,7 @@ public class Camera {
         recalculate();
     }
 
-    public Vector3f getPosition() { return position; }
+    public Vector3d getPosition() { return position; }
     public Vector2f getRotation() { return rotation; }
 
     public void addPosition(float x, float y) {

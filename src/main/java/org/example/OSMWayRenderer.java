@@ -9,7 +9,6 @@ import java.util.List;
 
 public class OSMWayRenderer {
 
-    private static final double EARTH_RADIUS = 6378137.0;
     private static final float EPSILON = 0.0000001f;
     private static final double MITER_LIMIT = 4.0;
 
@@ -85,22 +84,6 @@ public class OSMWayRenderer {
             );
         }
 
-        // Establish local projection origin.
-        double originLon = outer.stream()
-                .mapToDouble(v -> v.x)
-                .average()
-                .orElseThrow();
-
-        double originLat = outer.stream()
-                .mapToDouble(v -> v.y)
-                .average()
-                .orElseThrow();
-
-        double originLonRad = Math.toRadians(originLon);
-        double originLatRad = Math.toRadians(originLat);
-
-        double cosLatitude = Math.cos(originLatRad);
-
         // Clean and flatten all rings.
         for (int ringIndex = 0;
              ringIndex < rings.size();
@@ -121,7 +104,8 @@ public class OSMWayRenderer {
             vertices.addAll(ring);
         }
 
-        // Project longitude and latitude into local metres.
+        // Vertices are already in metres (relative to the polygon's origin),
+        // so they can be passed to earcut directly.
         double[] coordinates = new double[vertices.size() * 2];
         float[] vertexArray = new float[vertices.size() * 3];
 
@@ -129,17 +113,8 @@ public class OSMWayRenderer {
 
             Vector3f vertex = vertices.get(i);
 
-            double lon = Math.toRadians(vertex.x);
-            double lat = Math.toRadians(vertex.y);
-
-            coordinates[i * 2] =
-                    EARTH_RADIUS *
-                            (lon - originLonRad) *
-                            cosLatitude;
-
-            coordinates[i * 2 + 1] =
-                    EARTH_RADIUS *
-                            (lat - originLatRad);
+            coordinates[i * 2] = vertex.x;
+            coordinates[i * 2 + 1] = vertex.y;
 
             vertexArray[i * 3] = vertex.x;
             vertexArray[i * 3 + 1] = vertex.y;

@@ -4,7 +4,6 @@ package org.example.database;
 import org.example.Polygon;
 import org.example.ShaderProgramCache;
 import org.joml.Vector3d;
-import org.joml.Vector3f;
 
 import java.util.*;
 
@@ -66,8 +65,8 @@ public class Way {
         });
     }
 
-    public List<Vector3f> wayVectors() {
-        List<Vector3f> vertices = new ArrayList<>();
+    public List<Vector3d> wayVectors() {
+        List<Vector3d> vertices = new ArrayList<>();
 
         for (Node node : nodes) {
             vertices.add(node.coords);

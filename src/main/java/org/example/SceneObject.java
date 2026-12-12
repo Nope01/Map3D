@@ -1,6 +1,7 @@
 package org.example;
 
 import org.joml.Matrix4f;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.joml.Vector4f;
@@ -30,14 +31,21 @@ public abstract class SceneObject {
     protected Vector3f scale;
     protected Vector4f color;
 
+    // Real world position (metres, Web Mercator) that vertices and position are relative to.
+    protected Vector3d worldOrigin;
+
     protected Matrix4f localMatrix;
     protected Matrix4f worldMatrix;
+    // Model matrix relative to the camera, rebuilt each render.
+    private final Matrix4f cameraRelativeMatrix = new Matrix4f();
+    private final float[] matrixArray = new float[16];
 
     public SceneObject(ShaderProgramCache shaderProgramCache) {
 
         position = new Vector3f(0, 0, 0);
         rotation = new Vector3f(0, 0, 0);
         scale = new Vector3f(1, 1, 1);
+        worldOrigin = new Vector3d(0, 0, 0);
         color = new Vector4f(1.0f, 0.5f, 0.2f, 1.0f);
 
         localMatrix = new Matrix4f();
@@ -60,7 +68,7 @@ public abstract class SceneObject {
         worldMatrix.set(localMatrix);
     }
 
-    public void render() {
+    public void render(Camera camera) {
 
         glUseProgram(shaderProgram);
 
@@ -70,10 +78,19 @@ public abstract class SceneObject {
 
         int modelLoc = glGetUniformLocation(shaderProgram, "model");
 
+        // Offset from camera to object, computed in double precision so large
+        // world coordinates cancel out before anything is converted to float.
+        Vector3d cameraPos = camera.getPosition();
+        cameraRelativeMatrix.translation(
+                (float) (worldOrigin.x - cameraPos.x),
+                (float) (worldOrigin.y - cameraPos.y),
+                (float) (worldOrigin.z - cameraPos.z)
+        ).mul(worldMatrix);
+
         glUniformMatrix4fv(
                 modelLoc,
                 false,
-                worldMatrix.get(new float[16])
+                cameraRelativeMatrix.get(matrixArray)
         );
 
         // Set OpenGL state based on the geometry type.
@@ -155,6 +172,14 @@ public abstract class SceneObject {
 
     public void setPosition(Vector3fc position) {
         this.position.set(position);
+    }
+
+    public void setWorldOrigin(double x, double y, double z) {
+        worldOrigin.set(x, y, z);
+    }
+
+    public Vector3d getWorldOrigin() {
+        return worldOrigin;
     }
 
     public void setColor(float r, float g, float b) {

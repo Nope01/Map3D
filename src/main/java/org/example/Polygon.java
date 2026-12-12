@@ -2,7 +2,10 @@ package org.example;
 
 import org.example.database.Way;
 import org.example.OSMWayRenderer.*;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import java.util.ArrayList;
 
 import java.util.List;
 
@@ -15,7 +18,21 @@ public class Polygon extends SceneObject {
 
     public Polygon(ShaderProgramCache shaderProgramCache, Way way) {
         super(shaderProgramCache);
-        List<Vector3f> nodes = way.wayVectors();
+        List<Vector3d> worldNodes = way.wayVectors();
+
+        // Anchor the polygon at its first node's real world position and store
+        // vertices relative to it, so they stay small enough for float precision.
+        if (!worldNodes.isEmpty()) {
+            worldOrigin.set(worldNodes.getFirst());
+        }
+        List<Vector3f> nodes = new ArrayList<>(worldNodes.size());
+        for (Vector3d node : worldNodes) {
+            nodes.add(new Vector3f(
+                    (float) (node.x - worldOrigin.x),
+                    (float) (node.y - worldOrigin.y),
+                    (float) (node.z - worldOrigin.z)
+            ));
+        }
         boolean closed = isClosedWay(nodes);
 
         OSMWayRenderer.WayGeometry geometry =
@@ -103,7 +120,7 @@ public class Polygon extends SceneObject {
     }
 
     @Override
-    public void render() {
-        super.render();
+    public void render(Camera camera) {
+        super.render(camera);
     }
 }

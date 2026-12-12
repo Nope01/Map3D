@@ -1,20 +1,19 @@
 
 package org.example.database;
 
-import org.joml.Vector3f;
+import org.example.Projection;
+import org.joml.Vector3d;
 
 public class Node {
 
     public static final int COORD_MULTIPLIER = 10000;
 
-    public static double ORIGIN_LAT = -33.814;
-    public static double ORIGIN_LON = 151.169;
-
     public String id;
     public double lat;
     public double lon;
 
-    public Vector3f coords = new Vector3f();
+    // World position in metres (Web Mercator), at real lat/lon.
+    public Vector3d coords = new Vector3d();
 
     public Node(String nodeID) {
         id = nodeID;
@@ -36,22 +35,7 @@ public class Node {
     }
 
     private void updateCoords() {
-
-        double earthRadius = 6378137.0;
-
-        double metresPerDegree = earthRadius * Math.PI / 180.0;
-
-        coords.x = (float) (
-                (lon - ORIGIN_LON) *
-                        metresPerDegree *
-                        Math.cos(Math.toRadians(ORIGIN_LAT))
-        );
-
-        coords.y = (float) (
-                (lat - ORIGIN_LAT) *
-                        metresPerDegree
-        );
-
+        Projection.toWorld(lat, lon, coords);
     }
 
     @Override
