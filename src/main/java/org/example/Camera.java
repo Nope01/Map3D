@@ -46,7 +46,7 @@ public class Camera {
         right = new Vector3f();
         up = new Vector3f();
 
-        moveSpeed = 1.0f;
+        moveSpeed = 8.0f;
         rotateSpeed = 1.0f;
         mouseSensitivity = 0.05f;
         panSensitivity = 1.0f;

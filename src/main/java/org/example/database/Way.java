@@ -1,6 +1,8 @@
 
 package org.example.database;
 
+import org.example.Polygon;
+import org.example.ShaderProgramCache;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
@@ -12,6 +14,7 @@ public class Way {
     public List<Node> nodes;
     public List<String> nodeIDs;
     public List<Tag> tags;
+    public Polygon polygon;
 
     public Way(String wayID) {
         this.id = wayID;
@@ -27,6 +30,10 @@ public class Way {
         this.tags = tags;
     }
 
+    public boolean generateGeometry(ShaderProgramCache shaderProgramCache) {
+        polygon = new Polygon(shaderProgramCache, this);
+        return true;
+    }
     public void sortNodesClockwise() {
         double centerX = 0d;
         double centerY = 0d;
