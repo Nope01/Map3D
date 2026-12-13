@@ -8,4 +8,4 @@
  could be paired with the key are displayed
 - [ ] when a key-tag pair is selected in the GUI and submitted, update the tile loader to add these new features
  to the existing and future tiles
-- [ ] create a better system for colour coding all the possibilities within OSM way tags that can be referenced statically
+- [x] create a better system for colour coding all the possibilities within OSM way tags that can be referenced statically

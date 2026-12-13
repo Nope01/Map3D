@@ -4,6 +4,8 @@ import org.example.geometry.Projection;
 import org.example.geometry.WayGeometryBuilder;
 import org.example.render.TileMesh;
 import org.example.selection.WayInfo;
+import org.example.style.WayStyle;
+import org.example.style.WayStyles;
 
 import org.example.database.DbAccess;
 import org.example.database.Tag;
@@ -49,7 +51,6 @@ public class TileLoader {
      */
     private static final int WAYS_PER_CHUNK = 256;
 
-    private static final float[] DEFAULT_COLOR = {1.0f, 0.5f, 0.2f};
 
     private static final int WORKER_THREADS = 4;
 
@@ -57,13 +58,10 @@ public class TileLoader {
             List.of("highway", "building");
 
     /**
-     * Render layers, drawn at increasing heights so overlapping ways never
-     * share a depth (no z-fighting) and the way you see on top is the one picked.
+     * Each style layer (WayStyles.LAYER_*) is drawn this many metres above the one
+     * below, so overlapping ways never z-fight and the way seen on top is the one picked.
+     * Invisible from above, but enough for the depth buffer.
      */
-    public static final int LAYER_AREA = 0;
-    public static final int LAYER_ROAD = 1;
-    public static final int LAYER_BUILDING = 2;
-    /** Height in metres between layers: invisible from above, but enough for the depth buffer. */
     private static final float LAYER_HEIGHT = 1.0f;
 
     public record TileKey(int x, int y) {
@@ -206,14 +204,14 @@ public class TileLoader {
                     continue;
                 }
                 try {
-                    int layer = layerOf(way);
-                    WayGeometryBuilder.WayGeometry geometry =
-                            buildWayGeometry(way, tileOrigin, layer * LAYER_HEIGHT);
-                    float[] color = tagColor(way);
+                    Map<String, String> tags = tagMap(way);
+                    WayStyle style = WayStyles.forTags(tags);
+                    WayGeometryBuilder.WayGeometry geometry = buildWayGeometry(
+                            way, tileOrigin, style.layer() * LAYER_HEIGHT, style.lineWidth());
 
-                    WayInfo info = createWayInfo(way, key, layer);
+                    WayInfo info = createWayInfo(way, key, style.layer(), tags);
                     builder.add(geometry.vertices(), geometry.indices(),
-                            color[0], color[1], color[2], info.pickId());
+                            style.r(), style.g(), style.b(), info.pickId());
                     ownedWays.add(info);
                     waysByPickId.put(info.pickId(), info);
                 } catch (RuntimeException e) {
@@ -251,39 +249,31 @@ public class TileLoader {
         return (int) Math.floor(worldCoordinate / TILE_SIZE);
     }
 
-    private WayInfo createWayInfo(Way way, TileKey key, int layer) {
-        Map<String, String> tags = new LinkedHashMap<>();
-        for (Tag tag : way.tags) {
-            tags.put(tag.key, tag.tag);
-        }
+    private WayInfo createWayInfo(Way way, TileKey key, int layer, Map<String, String> tags) {
         return new WayInfo(
                 nextPickId.getAndIncrement(),
                 way.id,
                 key,
-                Collections.unmodifiableMap(tags),
+                tags,
                 way.nodes.size(),
                 isClosedWay(way.wayVectors()),
                 layer
         );
     }
 
-    private static int layerOf(Way way) {
-        int layer = LAYER_AREA;
+    private static Map<String, String> tagMap(Way way) {
+        Map<String, String> tags = new LinkedHashMap<>();
         for (Tag tag : way.tags) {
-            if (tag.key.equals("building")) {
-                return LAYER_BUILDING;
-            }
-            if (tag.key.equals("highway")) {
-                layer = LAYER_ROAD;
-            }
+            tags.put(tag.key, tag.tag);
         }
-        return layer;
+        return Collections.unmodifiableMap(tags);
     }
 
     /**
      * Triangulates a way with its vertices relative to the given origin, at height z.
      */
-    private static WayGeometryBuilder.WayGeometry buildWayGeometry(Way way, Vector3d origin, float z) {
+    private static WayGeometryBuilder.WayGeometry buildWayGeometry(
+            Way way, Vector3d origin, float z, float lineWidth) {
         List<Vector3d> worldNodes = way.wayVectors();
         List<Vector3f> nodes = new ArrayList<>(worldNodes.size());
         for (Vector3d node : worldNodes) {
@@ -293,7 +283,7 @@ public class TileLoader {
                     z
             ));
         }
-        return WayGeometryBuilder.createGeometry(nodes, isClosedWay(worldNodes));
+        return WayGeometryBuilder.createGeometry(nodes, isClosedWay(worldNodes), lineWidth);
     }
 
     private static boolean isClosedWay(List<Vector3d> nodes) {
@@ -303,24 +293,5 @@ public class TileLoader {
         Vector3d first = nodes.getFirst();
         Vector3d last = nodes.getLast();
         return first.x == last.x && first.y == last.y;
-    }
-
-    private static float[] tagColor(Way way) {
-        float[] color = DEFAULT_COLOR;
-        for (Tag tag : way.tags) {
-            if (tag.key.equals("building")) {
-                color = new float[]{0.5f, 0.0f, 0.0f};
-            }
-            if (tag.tag.equals("fuel")) {
-                color = new float[]{0.0f, 0.4f, 0.2f};
-            }
-            if (tag.key.equals("highway")) {
-                color = new float[]{0.3f, 0.3f, 0.3f};
-            }
-            if (tag.key.equals("waterway")) {
-                color = new float[]{0.0f, 0.0f, 0.6f};
-            }
-        }
-        return color;
     }
 }

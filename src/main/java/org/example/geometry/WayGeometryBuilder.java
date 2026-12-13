@@ -28,10 +28,12 @@ public class WayGeometryBuilder {
      *
      * @param nodes Ordered way nodes.
      * @param closed Whether the original OSM way is closed.
+     * @param lineWidth Width in metres used when the way is an open line.
      */
     public static WayGeometry createGeometry(
             List<Vector3f> nodes,
-            boolean closed
+            boolean closed,
+            float lineWidth
     ) {
         if (nodes == null || nodes.size() < 2) {
             throw new IllegalArgumentException(
@@ -41,7 +43,7 @@ public class WayGeometryBuilder {
 
         return closed
                 ? createPolygon(List.of(nodes))
-                : createLine(nodes, 5.0f);
+                : createLine(nodes, lineWidth);
     }
 
     /**
