@@ -18,6 +18,7 @@ import static org.lwjgl.opengl.GL30.*;
  *
  * Vertices are interleaved as x, y, z, r, g, b. Positions are relative to
  * worldOrigin (a tile corner) so they stay small enough for float precision.
+ * A second buffer holds each vertex's way pick ID, used for highlighting and picking.
  * Built on a worker thread; upload(), draw() and delete() must run on the render thread.
  */
 public class TileMesh {
@@ -33,14 +34,16 @@ public class TileMesh {
 
     // CPU copies, released after upload.
     private float[] vertices;
+    private int[] pickIds;
     private int[] indices;
 
-    private int vaoId, vboId, eboId;
+    private int vaoId, vboId, pickVboId, eboId;
     private boolean uploaded;
 
-    private TileMesh(Vector3d worldOrigin, float[] vertices, int[] indices, float[] bounds) {
+    private TileMesh(Vector3d worldOrigin, float[] vertices, int[] pickIds, int[] indices, float[] bounds) {
         this.worldOrigin = new Vector3d(worldOrigin);
         this.vertices = vertices;
+        this.pickIds = pickIds;
         this.indices = indices;
         this.indexCount = indices.length;
         this.minX = bounds[0];
@@ -71,6 +74,15 @@ public class TileMesh {
         glVertexAttribPointer(1, 3, GL_FLOAT, false, STRIDE_BYTES, 3L * Float.BYTES);
         glEnableVertexAttribArray(1);
 
+        // Attribute 2: way pick ID. glVertexAttribIPointer keeps it an integer in the shader.
+        IntBuffer pickIdBuffer = BufferUtils.createIntBuffer(pickIds.length);
+        pickIdBuffer.put(pickIds).flip();
+        pickVboId = glGenBuffers();
+        glBindBuffer(GL_ARRAY_BUFFER, pickVboId);
+        glBufferData(GL_ARRAY_BUFFER, pickIdBuffer, GL_STATIC_DRAW);
+        glVertexAttribIPointer(2, 1, GL_UNSIGNED_INT, 0, 0);
+        glEnableVertexAttribArray(2);
+
         IntBuffer indexBuffer = BufferUtils.createIntBuffer(indices.length);
         indexBuffer.put(indices).flip();
         eboId = glGenBuffers();
@@ -81,6 +93,7 @@ public class TileMesh {
 
         // The GPU has its own copy now.
         vertices = null;
+        pickIds = null;
         indices = null;
         uploaded = true;
     }
@@ -101,7 +114,7 @@ public class TileMesh {
     }
 
     /**
-     * Draws the mesh. The tile shader must already be bound.
+     * Draws the mesh with whichever shader is bound (tile or pick).
      *
      * @param offsetLocation Location of the shader's "offset" uniform.
      */
@@ -127,6 +140,7 @@ public class TileMesh {
         }
         glDeleteVertexArrays(vaoId);
         glDeleteBuffers(vboId);
+        glDeleteBuffers(pickVboId);
         glDeleteBuffers(eboId);
         uploaded = false;
     }
@@ -140,6 +154,7 @@ public class TileMesh {
 
         private float[] vertices = new float[4096];
         private int vertexFloatCount = 0;
+        private int[] pickIds = new int[1024];
         private int[] indices = new int[4096];
         private int indexCount = 0;
         private int wayCount = 0;
@@ -156,12 +171,15 @@ public class TileMesh {
          *
          * @param positions x, y, z triples relative to this builder's world origin.
          * @param wayIndices Triangle indices into positions.
+         * @param pickId The way's pick ID, stored on every vertex.
          */
-        public void add(float[] positions, int[] wayIndices, float r, float g, float b) {
+        public void add(float[] positions, int[] wayIndices, float r, float g, float b, int pickId) {
             int baseVertex = vertexFloatCount / FLOATS_PER_VERTEX;
             int vertexCount = positions.length / 3;
 
             vertices = ensureCapacity(vertices, vertexFloatCount + vertexCount * FLOATS_PER_VERTEX);
+            pickIds = ensureCapacity(pickIds, baseVertex + vertexCount);
+            Arrays.fill(pickIds, baseVertex, baseVertex + vertexCount, pickId);
             for (int i = 0; i < vertexCount; i++) {
                 float x = positions[i * 3];
                 float y = positions[i * 3 + 1];
@@ -202,6 +220,7 @@ public class TileMesh {
             return new TileMesh(
                     worldOrigin,
                     Arrays.copyOf(vertices, vertexFloatCount),
+                    Arrays.copyOf(pickIds, vertexFloatCount / FLOATS_PER_VERTEX),
                     Arrays.copyOf(indices, indexCount),
                     new float[]{minX, minY, minZ, maxX, maxY, maxZ}
             );

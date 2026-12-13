@@ -30,7 +30,8 @@ public class Camera {
     private float rotateSpeed;
     private static final float FOV = (float) Math.toRadians(60.0f);
     private static final float Z_FAR = 10000.f;
-    private static final float Z_NEAR = 1f;
+    // 10 m keeps depth precision ~0.1 m at 4000 m altitude, so map layers 1 m apart never z-fight.
+    private static final float Z_NEAR = 10f;
     private float mouseSensitivity;
     private float panSensitivity;
 

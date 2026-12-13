@@ -7,8 +7,11 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -28,8 +31,8 @@ public class TileLoader {
     /** Tile edge length in world metres (Web Mercator). */
     public static final double TILE_SIZE = 1000.0;
 
-    /** Tiles loaded in each direction from the camera's tile (3 -> 7x7 grid). */
-    public static final int LOAD_RADIUS = 3;
+    /** Tiles loaded in each direction from the camera's tile (5 -> 11x11 grid). */
+    public static final int LOAD_RADIUS = 5;
 
     /** Max meshes uploaded to the GPU per frame, to avoid frame hitches. */
     private static final int MAX_UPLOADS_PER_FRAME = 8;
@@ -48,15 +51,32 @@ public class TileLoader {
     private static final List<String> TAG_KEYS =
             List.of("highway", "building", "amenity");
 
+    /**
+     * Render layers, drawn at increasing heights so overlapping ways never
+     * share a depth (no z-fighting) and the way you see on top is the one picked.
+     */
+    public static final int LAYER_AREA = 0;
+    public static final int LAYER_ROAD = 1;
+    public static final int LAYER_BUILDING = 2;
+    /** Height in metres between layers: invisible from above, but enough for the depth buffer. */
+    private static final float LAYER_HEIGHT = 1.0f;
+
     public record TileKey(int x, int y) {
+    }
+
+    /** The ways owned by a loaded tile. */
+    public record LoadedTile(TileKey key, List<WayInfo> ways) {
     }
 
     private final ExecutorService executor;
 
     // Tiles queued or loaded. Workers remove tiles they skip, so it is concurrent.
     private final Set<TileKey> requestedTiles = ConcurrentHashMap.newKeySet();
-    // Ways crossing tile edges are returned by several tiles: only build each once.
-    private final Set<String> loadedWayIds = ConcurrentHashMap.newKeySet();
+    // Ways owned by each loaded tile (a way belongs to the tile holding its first node).
+    private final Map<TileKey, LoadedTile> loadedTiles = new ConcurrentHashMap<>();
+    // Lookup from GPU pick ID to way. Pick ID 0 is reserved for "nothing".
+    private final Map<Integer, WayInfo> waysByPickId = new ConcurrentHashMap<>();
+    private final AtomicInteger nextPickId = new AtomicInteger(1);
     // Hand-off from worker threads to the render thread.
     private final ConcurrentLinkedQueue<TileMesh> readyMeshes = new ConcurrentLinkedQueue<>();
 
@@ -122,6 +142,20 @@ public class TileLoader {
         }
     }
 
+    /** The way with this pick ID, or null if none (0 = empty pixel). */
+    public WayInfo getWayByPickId(int pickId) {
+        return pickId == 0 ? null : waysByPickId.get(pickId);
+    }
+
+    /** The ways owned by a tile, or null if it isn't loaded. */
+    public LoadedTile getLoadedTile(TileKey key) {
+        return loadedTiles.get(key);
+    }
+
+    public static TileKey tileAt(double worldX, double worldY) {
+        return new TileKey(tileIndex(worldX), tileIndex(worldY));
+    }
+
     public void shutdown() {
         executor.shutdownNow();
     }
@@ -153,18 +187,30 @@ public class TileLoader {
             // Vertices are stored relative to the tile's corner to keep floats small.
             Vector3d tileOrigin = new Vector3d(minX, minY, 0.0);
             TileMesh.Builder builder = new TileMesh.Builder(tileOrigin);
+            List<WayInfo> ownedWays = new ArrayList<>();
 
             for (Way way : ways) {
                 if (Thread.currentThread().isInterrupted()) {
                     return;
                 }
-                if (!loadedWayIds.add(way.id)) {
-                    continue; // Already built by a neighbouring tile.
+                // A way crossing tile edges is returned by every tile it touches.
+                // Only the tile holding its first node builds it, so ownership is
+                // fixed rather than depending on which worker gets there first.
+                if (way.nodes.isEmpty() || !key.equals(tileAt(way.nodes.getFirst().coords.x,
+                        way.nodes.getFirst().coords.y))) {
+                    continue;
                 }
                 try {
-                    OSMWayRenderer.WayGeometry geometry = buildWayGeometry(way, tileOrigin);
+                    int layer = layerOf(way);
+                    OSMWayRenderer.WayGeometry geometry =
+                            buildWayGeometry(way, tileOrigin, layer * LAYER_HEIGHT);
                     float[] color = tagColor(way);
-                    builder.add(geometry.vertices, geometry.indices, color[0], color[1], color[2]);
+
+                    WayInfo info = createWayInfo(way, key, layer);
+                    builder.add(geometry.vertices, geometry.indices,
+                            color[0], color[1], color[2], info.pickId());
+                    ownedWays.add(info);
+                    waysByPickId.put(info.pickId(), info);
                 } catch (RuntimeException e) {
                     // Malformed way (too few nodes, etc.): skip it rather than the whole tile.
                     System.err.println("Skipping way " + way.id + ": " + e.getMessage());
@@ -182,6 +228,8 @@ public class TileLoader {
             if (!builder.isEmpty()) {
                 readyMeshes.add(builder.build());
             }
+
+            loadedTiles.put(key, new LoadedTile(key, List.copyOf(ownedWays)));
         } catch (RuntimeException e) {
             System.err.println("Failed to load tile " + key + ": " + e.getMessage());
             requestedTiles.remove(key);
@@ -198,17 +246,46 @@ public class TileLoader {
         return (int) Math.floor(worldCoordinate / TILE_SIZE);
     }
 
+    private WayInfo createWayInfo(Way way, TileKey key, int layer) {
+        Map<String, String> tags = new LinkedHashMap<>();
+        for (Tag tag : way.tags) {
+            tags.put(tag.key, tag.tag);
+        }
+        return new WayInfo(
+                nextPickId.getAndIncrement(),
+                way.id,
+                key,
+                Collections.unmodifiableMap(tags),
+                way.nodes.size(),
+                isClosedWay(way.wayVectors()),
+                layer
+        );
+    }
+
+    private static int layerOf(Way way) {
+        int layer = LAYER_AREA;
+        for (Tag tag : way.tags) {
+            if (tag.key.equals("building")) {
+                return LAYER_BUILDING;
+            }
+            if (tag.key.equals("highway")) {
+                layer = LAYER_ROAD;
+            }
+        }
+        return layer;
+    }
+
     /**
-     * Triangulates a way with its vertices relative to the given origin.
+     * Triangulates a way with its vertices relative to the given origin, at height z.
      */
-    private static OSMWayRenderer.WayGeometry buildWayGeometry(Way way, Vector3d origin) {
+    private static OSMWayRenderer.WayGeometry buildWayGeometry(Way way, Vector3d origin, float z) {
         List<Vector3d> worldNodes = way.wayVectors();
         List<Vector3f> nodes = new ArrayList<>(worldNodes.size());
         for (Vector3d node : worldNodes) {
             nodes.add(new Vector3f(
                     (float) (node.x - origin.x),
                     (float) (node.y - origin.y),
-                    (float) (node.z - origin.z)
+                    z
             ));
         }
         return OSMWayRenderer.createGeometry(nodes, isClosedWay(worldNodes));

@@ -198,29 +198,7 @@ public class DbAccess {
                     tagKeys
             );
 
-            if (ways.isEmpty()) {
-                return ways;
-            }
-
-           //Get node coords from list of node IDs in way
-            Map<String, Node> nodes = getNodesForWays(
-                    connection,
-                    ways
-            );
-
-            //Populate each way using its original node order.
-            for (Way way : ways) {
-
-                for (String nodeID : way.nodeIDs) {
-
-                    Node node = nodes.get(nodeID);
-
-                    if (node != null) {
-                        way.nodes.add(node);
-                    }
-                }
-            }
-
+            attachNodes(connection, ways);
             return ways;
 
         } catch (SQLException e) {
@@ -230,6 +208,77 @@ public class DbAccess {
             );
 
             return new ArrayList<>();
+        }
+    }
+
+
+    /**
+     * Gets one way by its OSM ID, with tags and nodes populated, or null if not found.
+     * Safe to call from any thread.
+     */
+    public static Way getWayById(String id) {
+
+        String sql = """
+            SELECT
+                w.id,
+                w.nodes,
+                t.key AS tag_key,
+                t.value AS tag_value
+
+            FROM ways w
+
+            LEFT JOIN LATERAL
+                jsonb_each_text(w.tags) AS t(key, value)
+                ON TRUE
+
+            WHERE w.id = ?
+            """;
+
+        try (Connection connection = connectToDB()) {
+
+            if (connection == null) {
+                return null;
+            }
+
+            List<Way> ways;
+            try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+                stmt.setLong(1, Long.parseLong(id));
+                ways = readWays(stmt);
+            }
+
+            if (ways.isEmpty()) {
+                return null;
+            }
+
+            attachNodes(connection, ways);
+            return ways.getFirst();
+
+        } catch (SQLException e) {
+            System.err.println("Error retrieving way " + id + ": " + e.getMessage());
+            return null;
+        }
+    }
+
+
+    /**
+     * Fetches node coordinates for all the ways in one batched query and adds
+     * them to each way in its original node order.
+     */
+    private static void attachNodes(Connection connection, List<Way> ways) throws SQLException {
+
+        if (ways.isEmpty()) {
+            return;
+        }
+
+        Map<String, Node> nodes = getNodesForWays(connection, ways);
+
+        for (Way way : ways) {
+            for (String nodeID : way.nodeIDs) {
+                Node node = nodes.get(nodeID);
+                if (node != null) {
+                    way.nodes.add(node);
+                }
+            }
         }
     }
 

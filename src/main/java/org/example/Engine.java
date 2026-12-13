@@ -85,8 +85,8 @@ public class Engine {
         glfwSetFramebufferSizeCallback(window, (window, width, height) -> {
             if (width > 0 && height > 0) {
                 glViewport(0, 0, width, height);
-                // Keep the projection (and so the culling frustum) matching the window.
-                scene.getCamera().resize(width, height);
+                // Keep the projection (culling frustum) and pick buffer matching the window.
+                scene.resize(width, height);
             }
         });
 

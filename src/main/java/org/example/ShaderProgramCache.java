@@ -16,6 +16,7 @@ public class ShaderProgramCache {
         shaderMap = new HashMap<>();
         shaderMap.put("default", createShaderProgram("default"));
         shaderMap.put("tile", createShaderProgram("tile"));
+        shaderMap.put("pick", createShaderProgram("pick"));
     }
 
     public Map<String, Integer> getShaderMap() {
