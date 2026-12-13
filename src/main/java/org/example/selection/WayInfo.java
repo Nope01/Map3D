@@ -1,4 +1,6 @@
-package org.example;
+package org.example.selection;
+
+import org.example.tiles.TileLoader;
 
 import java.util.Map;
 

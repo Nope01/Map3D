@@ -1,4 +1,4 @@
-package org.example;
+package org.example.selection;
 
 import org.example.database.DbAccess;
 import org.example.database.Node;
@@ -54,12 +54,12 @@ public class WaySelection {
         return way == null ? 0 : way.pickId();
     }
 
-    void setHovered(WayInfo way) {
+    public void setHovered(WayInfo way) {
         hovered = way;
     }
 
     /** Selects a way, or clears the selection when given null. */
-    void select(WayInfo way) {
+    public void select(WayInfo way) {
         if (way == selected) {
             return;
         }

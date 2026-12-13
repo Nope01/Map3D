@@ -1,9 +1,6 @@
 
 package org.example.database;
 
-import org.example.Projection;
-import org.joml.Vector3d;
-
 import java.sql.*;
 import java.util.*;
 
@@ -28,145 +25,6 @@ public class DbAccess {
 
         return null;
     }
-
-    public static List<Node> getNodesFromWay(String id) {
-
-        String sql = "SELECT nodes FROM ways WHERE id = ?";
-
-        try (Connection connection = connectToDB()) {
-
-            if (connection == null) return new ArrayList<>();
-
-            try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-
-                stmt.setLong(1, Long.parseLong(id));
-
-                try (ResultSet rs = stmt.executeQuery()) {
-
-                    if (rs.next()) {
-                        return sqlStringToNodeList(
-                                rs.getString("nodes")
-                        );
-                    }
-                }
-            }
-
-        } catch (SQLException e) {
-            System.err.println(e.getMessage());
-        }
-
-        return new ArrayList<>();
-    }
-
-
-    public static List<Tag> getTagsFromWay(String id) {
-
-        String sql = """
-        SELECT key, value
-        FROM ways,
-        LATERAL jsonb_each_text(tags)
-        WHERE id = ?
-        """;
-
-        List<Tag> tags = new ArrayList<>();
-
-        try (Connection connection = connectToDB()) {
-
-            if (connection == null) return tags;
-
-            try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-
-                stmt.setLong(1, Long.parseLong(id));
-
-                try (ResultSet rs = stmt.executeQuery()) {
-
-                    while (rs.next()) {
-                        tags.add(new Tag(
-                                rs.getString("key"),
-                                rs.getString("value")
-                        ));
-                    }
-                }
-            }
-
-        } catch (SQLException e) {
-            System.err.println(e.getMessage());
-        }
-
-        return tags;
-    }
-
-
-    public static double[] getLatLonFromNode(String id) {
-
-        String sql = "SELECT lat, lon FROM nodes WHERE id = ?";
-
-        try (Connection connection = connectToDB()) {
-
-            if (connection == null) {
-                return new double[]{-999, -999};
-            }
-
-            try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-
-                stmt.setLong(1, Long.parseLong(id));
-
-                try (ResultSet rs = stmt.executeQuery()) {
-
-                    if (rs.next()) {
-                        return new double[]{
-                                rs.getDouble("lat"),
-                                rs.getDouble("lon")
-                        };
-                    }
-                }
-            }
-
-        } catch (SQLException e) {
-            System.err.println(e.getMessage());
-        }
-
-        return new double[]{-999, -999};
-    }
-
-
-
-
-    public static List<Way> getAllWaysAroundAPoint(
-            double lat,
-            double lon
-    ) {
-        return getAllWaysAroundAPoint(
-                lat,
-                lon,
-                1000,
-                List.of("highway")
-        );
-    }
-
-
-    /**
-     * Gets all ways inside a square centred on a point.
-     *
-     * @param halfSize Distance in world metres (Web Mercator) from the point to each edge.
-     */
-    public static List<Way> getAllWaysAroundAPoint(
-            double lat,
-            double lon,
-            double halfSize,
-            List<String> tagKeys
-    ) {
-        Vector3d centre = Projection.toWorld(lat, lon);
-
-        return getAllWaysInBounds(
-                Projection.toLat(centre.y - halfSize),
-                Projection.toLon(centre.x - halfSize),
-                Projection.toLat(centre.y + halfSize),
-                Projection.toLon(centre.x + halfSize),
-                tagKeys
-        );
-    }
-
 
     /**
      * Gets all ways that intersect a lat/lon rectangle (a tile), with their nodes populated.
@@ -473,33 +331,5 @@ public class DbAccess {
         }
 
         return nodes;
-    }
-
-
-
-    private static List<Node> sqlStringToNodeList(String ids) {
-
-        String[] stringNodes =
-                ids.substring(1, ids.length() - 1).split(",");
-
-        List<Node> nodesList = new ArrayList<>();
-
-        for (String nodeID : stringNodes) {
-            nodesList.add(new Node(nodeID));
-        }
-
-        return nodesList;
-    }
-
-
-    private static List<Tag> sqlStringToTagList(String tags) {
-
-        List<Tag> tagsList = new ArrayList<>();
-
-        if (tags == null || tags.equals("{}")) {
-            return tagsList;
-        }
-
-        return tagsList;
     }
 }

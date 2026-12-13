@@ -1,4 +1,11 @@
-package org.example;
+package org.example.engine;
+
+import org.example.render.PickBuffer;
+import org.example.render.ShaderProgramCache;
+import org.example.render.TileMesh;
+import org.example.selection.WayInfo;
+import org.example.selection.WaySelection;
+import org.example.tiles.TileLoader;
 
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
@@ -22,8 +29,6 @@ public class Scene {
 
     // Batched map geometry, one draw call per mesh. Render thread only.
     List<TileMesh> tileMeshes = new ArrayList<>();
-    // Individual objects (not used by the map tiles). Render thread only.
-    List<Polygon> objects = new ArrayList<>();
 
     private int tileShader;
     private int tileOffsetLocation;
@@ -89,10 +94,6 @@ public class Scene {
         // Queue tiles that came into range, then add any meshes the workers finished.
         tileLoader.update(camera.getPosition());
         tileLoader.drainReady(tileMeshes);
-
-        for (Polygon polygon : objects) {
-            polygon.update();
-        }
     }
 
     public void render() {
@@ -120,10 +121,6 @@ public class Scene {
         }
         glBindVertexArray(0);
         meshesDrawnLastFrame = visibleMeshes.size();
-
-        for (Polygon polygon : objects) {
-            polygon.render(camera);
-        }
     }
 
     /**

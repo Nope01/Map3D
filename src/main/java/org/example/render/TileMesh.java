@@ -1,4 +1,4 @@
-package org.example;
+package org.example.render;
 
 import org.joml.FrustumIntersection;
 import org.joml.Vector3d;

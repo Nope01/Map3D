@@ -1,4 +1,9 @@
-package org.example;
+package org.example.tiles;
+
+import org.example.geometry.Projection;
+import org.example.geometry.WayGeometryBuilder;
+import org.example.render.TileMesh;
+import org.example.selection.WayInfo;
 
 import org.example.database.DbAccess;
 import org.example.database.Tag;
@@ -49,7 +54,7 @@ public class TileLoader {
     private static final int WORKER_THREADS = 4;
 
     private static final List<String> TAG_KEYS =
-            List.of("highway", "building", "amenity");
+            List.of("highway", "building");
 
     /**
      * Render layers, drawn at increasing heights so overlapping ways never
@@ -202,12 +207,12 @@ public class TileLoader {
                 }
                 try {
                     int layer = layerOf(way);
-                    OSMWayRenderer.WayGeometry geometry =
+                    WayGeometryBuilder.WayGeometry geometry =
                             buildWayGeometry(way, tileOrigin, layer * LAYER_HEIGHT);
                     float[] color = tagColor(way);
 
                     WayInfo info = createWayInfo(way, key, layer);
-                    builder.add(geometry.vertices, geometry.indices,
+                    builder.add(geometry.vertices(), geometry.indices(),
                             color[0], color[1], color[2], info.pickId());
                     ownedWays.add(info);
                     waysByPickId.put(info.pickId(), info);
@@ -278,7 +283,7 @@ public class TileLoader {
     /**
      * Triangulates a way with its vertices relative to the given origin, at height z.
      */
-    private static OSMWayRenderer.WayGeometry buildWayGeometry(Way way, Vector3d origin, float z) {
+    private static WayGeometryBuilder.WayGeometry buildWayGeometry(Way way, Vector3d origin, float z) {
         List<Vector3d> worldNodes = way.wayVectors();
         List<Vector3f> nodes = new ArrayList<>(worldNodes.size());
         for (Vector3d node : worldNodes) {
@@ -288,7 +293,7 @@ public class TileLoader {
                     z
             ));
         }
-        return OSMWayRenderer.createGeometry(nodes, isClosedWay(worldNodes));
+        return WayGeometryBuilder.createGeometry(nodes, isClosedWay(worldNodes));
     }
 
     private static boolean isClosedWay(List<Vector3d> nodes) {

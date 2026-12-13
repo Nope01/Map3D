@@ -1,4 +1,4 @@
-package org.example;
+package org.example.render;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -14,7 +14,6 @@ public class ShaderProgramCache {
 
     public ShaderProgramCache() {
         shaderMap = new HashMap<>();
-        shaderMap.put("default", createShaderProgram("default"));
         shaderMap.put("tile", createShaderProgram("tile"));
         shaderMap.put("pick", createShaderProgram("pick"));
     }
@@ -24,10 +23,11 @@ public class ShaderProgramCache {
     }
 
     public int getShader(String shaderName) {
-        if (!shaderMap.containsKey(shaderName)) {
-            return shaderMap.get("default");
+        Integer program = shaderMap.get(shaderName);
+        if (program == null) {
+            throw new IllegalArgumentException("Unknown shader: " + shaderName);
         }
-        return shaderMap.get(shaderName);
+        return program;
     }
 
     public int createShaderProgram(String name) {

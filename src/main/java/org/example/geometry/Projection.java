@@ -1,4 +1,4 @@
-package org.example;
+package org.example.geometry;
 
 import org.joml.Vector3d;
 

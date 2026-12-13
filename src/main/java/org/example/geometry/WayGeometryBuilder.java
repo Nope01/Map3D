@@ -1,5 +1,5 @@
 
-package org.example;
+package org.example.geometry;
 
 import org.joml.Vector3f;
 import org.maplibre.earcut4j.Earcut;
@@ -7,33 +7,20 @@ import org.maplibre.earcut4j.Earcut;
 import java.util.ArrayList;
 import java.util.List;
 
-public class OSMWayRenderer {
+/**
+ * Turns a way's nodes (in metres) into triangles: closed ways become filled
+ * polygons via earcut, open ways become fixed-width strips.
+ */
+public class WayGeometryBuilder {
 
     private static final float EPSILON = 0.0000001f;
     private static final double MITER_LIMIT = 4.0;
 
-    public enum WayType {
-        POLYGON,
-        LINE
+    /** Triangulated way: x, y, z vertex triples and triangle indices. */
+    public record WayGeometry(float[] vertices, int[] indices) {
     }
 
-    public static class WayGeometry {
-        public final float[] vertices;
-        public final int[] indices;
-        public final WayType type;
-
-        public WayGeometry(
-                float[] vertices,
-                int[] indices,
-                WayType type
-        ) {
-            this.vertices = vertices;
-            this.indices = indices;
-            this.type = type;
-        }
-    }
-
-    private OSMWayRenderer() {
+    private WayGeometryBuilder() {
     }
 
     /**
@@ -138,9 +125,7 @@ public class OSMWayRenderer {
 
         return new WayGeometry(
                 vertexArray,
-                indices,
-                WayType.POLYGON
-        );
+                indices);
     }
 
     /**
@@ -393,8 +378,6 @@ public class OSMWayRenderer {
 
         return new WayGeometry(
                 vertices,
-                indices,
-                WayType.POLYGON
-        );
+                indices);
     }
 }
