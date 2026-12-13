@@ -45,3 +45,13 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+
+// Regenerates the key/value list for the GUI dropdowns from the database (read-only, slow).
+tasks.register('generateTagCatalog', JavaExec) {
+    group = 'map3d'
+    description = 'Scans way tags in the database and writes src/main/resources/tags/tag-catalog.tsv'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'org.example.tools.TagCatalogGenerator'
+    workingDir = projectDir
+    args 'src/main/resources/tags/tag-catalog.tsv'
+}
