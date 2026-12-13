@@ -16,6 +16,8 @@ import org.joml.Vector3f;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Loads square map tiles around the camera on background threads.
@@ -32,6 +35,19 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Worker threads query the database, triangulate each way, and merge the ways
  * into batched TileMesh chunks (CPU only). Finished chunks are queued, and the
  * render thread uploads them to the GPU, since OpenGL calls must stay on that thread.
+ *
+ * Which ways are loaded is set by tag filters (e.g. highway=*, amenity=fuel), which
+ * can change at runtime:
+ *  - adding a filter queues a job per tile that loads only the ways the new filter
+ *    matches and the existing filters don't, and appends them to the tile;
+ *  - removing a filter rebuilds each tile with the remaining filters, keeping the
+ *    old meshes on screen until the new ones are ready.
+ *
+ * Every job carries its tile's generation. A rebuild gives the tile a new
+ * generation, so results from jobs started before it are thrown away.
+ *
+ * Tile state, filters and meshes belong to the render thread; workers only read
+ * the immutable Job they were given.
  */
 public class TileLoader {
 
@@ -54,9 +70,6 @@ public class TileLoader {
 
     private static final int WORKER_THREADS = 4;
 
-    private static final List<String> TAG_KEYS =
-            List.of("highway", "building");
-
     /**
      * Each style layer (WayStyles.LAYER_*) is drawn this many metres above the one
      * below, so overlapping ways never z-fight and the way seen on top is the one picked.
@@ -67,27 +80,71 @@ public class TileLoader {
     public record TileKey(int x, int y) {
     }
 
-    /** The ways owned by a loaded tile. */
-    public record LoadedTile(TileKey key, List<WayInfo> ways) {
+    /**
+     * Work for one tile.
+     *
+     * @param include    Load ways matching any of these filters...
+     * @param exclude    ...except ways matching any of these (already loaded by earlier jobs).
+     * @param replace    True for a rebuild: its meshes replace the tile's when it finishes.
+     * @param skippable  True for a first load, which is dropped if the camera moves away first.
+     */
+    private record Job(long id, TileKey key, long generation, List<TagFilter> include,
+                       List<TagFilter> exclude, boolean replace, boolean skippable) {
+    }
+
+    /** Messages from workers to the render thread. */
+    private sealed interface JobResult permits Chunk, Finished {
+        Job job();
+    }
+
+    /** Part of a tile, ready to upload. */
+    private record Chunk(Job job, TileMesh mesh) implements JobResult {
+    }
+
+    /** A job is done. skipped = it never ran because the tile went out of range. */
+    private record Finished(Job job, List<WayInfo> ways, boolean skipped) implements JobResult {
+    }
+
+    /** Render-thread state for a tile that is loading or loaded. */
+    private static final class TileState {
+        long generation;
+        boolean loaded;
+        final List<TileMesh> meshes = new ArrayList<>();
+        final List<WayInfo> ways = new ArrayList<>();
+        // Meshes from unfinished rebuild jobs, shown when the job finishes.
+        final Map<Long, List<TileMesh>> staged = new HashMap<>();
     }
 
     private final ExecutorService executor;
 
-    // Tiles queued or loaded. Workers remove tiles they skip, so it is concurrent.
-    private final Set<TileKey> requestedTiles = ConcurrentHashMap.newKeySet();
-    // Ways owned by each loaded tile (a way belongs to the tile holding its first node).
-    private final Map<TileKey, LoadedTile> loadedTiles = new ConcurrentHashMap<>();
+    // Tiles loading or loaded (render thread only).
+    private final Map<TileKey, TileState> tiles = new HashMap<>();
+    // Every mesh on screen, flattened for the scene (render thread only).
+    private final List<TileMesh> meshes = new ArrayList<>();
+    // Active filters (render thread only).
+    private final List<TagFilter> filters = new ArrayList<>();
+
     // Lookup from GPU pick ID to way. Pick ID 0 is reserved for "nothing".
     private final Map<Integer, WayInfo> waysByPickId = new ConcurrentHashMap<>();
     private final AtomicInteger nextPickId = new AtomicInteger(1);
     // Hand-off from worker threads to the render thread.
-    private final ConcurrentLinkedQueue<TileMesh> readyMeshes = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<JobResult> results = new ConcurrentLinkedQueue<>();
+
+    private final AtomicLong nextJobId = new AtomicLong(1);
+    // Generations come from one counter, so a re-requested tile never reuses an old one.
+    private long nextGeneration = 1;
 
     // Camera tile, read by workers to skip tiles that went out of range while queued.
     // One immutable reference, so workers never see a half-updated x/y pair.
     private volatile TileKey cameraTile;
 
-    public TileLoader() {
+    /** @param initialFilters The filters active at startup (e.g. from MAP_DEFAULT_TAGS). */
+    public TileLoader(List<TagFilter> initialFilters) {
+        for (TagFilter filter : initialFilters) {
+            if (canAdd(filter) == null) {
+                filters.add(filter);
+            }
+        }
 
         AtomicInteger threadCount = new AtomicInteger();
         this.executor = Executors.newFixedThreadPool(WORKER_THREADS, runnable -> {
@@ -116,33 +173,144 @@ public class TileLoader {
         for (int dx = -LOAD_RADIUS; dx <= LOAD_RADIUS; dx++) {
             for (int dy = -LOAD_RADIUS; dy <= LOAD_RADIUS; dy++) {
                 TileKey key = new TileKey(centreX + dx, centreY + dy);
-                if (!requestedTiles.contains(key)) {
+                if (!tiles.containsKey(key)) {
                     missing.add(key);
                 }
             }
         }
 
-        missing.sort(Comparator.comparingInt(key ->
-                Math.max(Math.abs(key.x() - centreX), Math.abs(key.y() - centreY))));
+        missing.sort(Comparator.comparingInt(key -> distanceFromCamera(key, centre)));
 
         for (TileKey key : missing) {
-            requestedTiles.add(key);
-            executor.submit(() -> loadTile(key));
+            TileState state = new TileState();
+            state.generation = nextGeneration++;
+            tiles.put(key, state);
+            submit(key, state.generation, List.copyOf(filters), List.of(), false, true);
         }
     }
 
     /**
-     * Uploads finished meshes to the GPU and adds them to the scene.
-     * Must be called on the render thread.
+     * Applies finished work from the workers: uploads meshes to the GPU, swaps in
+     * rebuilt tiles and discards stale results. Must be called on the render thread.
      */
-    public void drainReady(List<TileMesh> meshes) {
-        TileMesh mesh;
+    public void processResults() {
         int uploads = 0;
-        while (uploads < MAX_UPLOADS_PER_FRAME && (mesh = readyMeshes.poll()) != null) {
-            mesh.upload();
-            meshes.add(mesh);
-            uploads++;
+        JobResult result;
+        while (uploads < MAX_UPLOADS_PER_FRAME && (result = results.poll()) != null) {
+            TileState state = tiles.get(result.job().key());
+            boolean current = state != null && state.generation == result.job().generation();
+
+            if (result instanceof Chunk chunk) {
+                if (!current) {
+                    // Never uploaded, so there is nothing on the GPU to free.
+                    continue;
+                }
+                chunk.mesh().upload();
+                uploads++;
+                if (chunk.job().replace()) {
+                    state.staged.computeIfAbsent(chunk.job().id(), id -> new ArrayList<>()).add(chunk.mesh());
+                } else {
+                    state.meshes.add(chunk.mesh());
+                    meshes.add(chunk.mesh());
+                }
+            } else if (result instanceof Finished finished) {
+                applyFinished(finished, state, current);
+            }
         }
+    }
+
+    private void applyFinished(Finished finished, TileState state, boolean current) {
+        Job job = finished.job();
+        if (!current) {
+            forgetWays(finished.ways());
+            if (state != null) {
+                deleteAll(state.staged.remove(job.id()));
+            }
+            return;
+        }
+
+        if (finished.skipped()) {
+            // A first load dropped because the camera moved away: forget the tile
+            // so it is requested again when it comes back into range.
+            tiles.remove(job.key());
+            removeMeshes(state.meshes);
+            forgetWays(state.ways);
+            state.staged.values().forEach(TileLoader::deleteAll);
+            return;
+        }
+
+        if (job.replace()) {
+            removeMeshes(state.meshes);
+            forgetWays(state.ways);
+            state.meshes.clear();
+            state.ways.clear();
+            List<TileMesh> staged = state.staged.remove(job.id());
+            if (staged != null) {
+                state.meshes.addAll(staged);
+                meshes.addAll(staged);
+            }
+        }
+        state.ways.addAll(finished.ways());
+        state.loaded = true;
+    }
+
+    /** Every mesh currently on screen. Render thread only; don't modify. */
+    public List<TileMesh> getMeshes() {
+        return meshes;
+    }
+
+    // ---- Filters (render thread, e.g. from the GUI) ----
+
+    /** The active filters, in the order they were added. */
+    public List<TagFilter> getFilters() {
+        return Collections.unmodifiableList(filters);
+    }
+
+    /** Why the filter can't be added, or null if it can. */
+    public String canAdd(TagFilter filter) {
+        for (TagFilter existing : filters) {
+            if (filter.isCoveredBy(existing)) {
+                return existing.equals(filter)
+                        ? filter + " is already shown"
+                        : filter + " is already shown by " + existing;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Shows ways matching the filter, in loaded tiles and all tiles loaded later.
+     * Loaded tiles only fetch the ways that weren't already loaded.
+     *
+     * @return false if the filter is already covered by an active one.
+     */
+    public boolean addFilter(TagFilter filter) {
+        if (canAdd(filter) != null) {
+            return false;
+        }
+        List<TagFilter> previous = List.copyOf(filters);
+        filters.add(filter);
+
+        // Jobs already queued at this generation cover the previous filters,
+        // so each tile only needs the new filter's extra ways.
+        for (TileKey key : tilesNearestFirst()) {
+            submit(key, tiles.get(key).generation, List.of(filter), previous, false, false);
+        }
+        return true;
+    }
+
+    /** Stops showing ways matched by the filter, rebuilding every tile without it. */
+    public boolean removeFilter(TagFilter filter) {
+        if (!filters.remove(filter)) {
+            return false;
+        }
+        List<TagFilter> remaining = List.copyOf(filters);
+        for (TileKey key : tilesNearestFirst()) {
+            TileState state = tiles.get(key);
+            state.generation = nextGeneration++;
+            submit(key, state.generation, remaining, List.of(), true, false);
+        }
+        return true;
     }
 
     /** The way with this pick ID, or null if none (0 = empty pixel). */
@@ -150,32 +318,93 @@ public class TileLoader {
         return pickId == 0 ? null : waysByPickId.get(pickId);
     }
 
-    /** The ways owned by a tile, or null if it isn't loaded. */
     public int getLoadedTileCount() {
-        return loadedTiles.size();
+        int count = 0;
+        for (TileState state : tiles.values()) {
+            if (state.loaded) {
+                count++;
+            }
+        }
+        return count;
     }
 
-    public LoadedTile getLoadedTile(TileKey key) {
-        return loadedTiles.get(key);
+    /** The ways owned by a tile, or an empty list if it isn't loaded. Render thread only. */
+    public List<WayInfo> getTileWays(TileKey key) {
+        TileState state = tiles.get(key);
+        return state == null ? List.of() : Collections.unmodifiableList(state.ways);
     }
 
     public static TileKey tileAt(double worldX, double worldY) {
         return new TileKey(tileIndex(worldX), tileIndex(worldY));
     }
 
+    /** Stops the workers and frees every mesh. Render thread only. */
     public void shutdown() {
         executor.shutdownNow();
+        for (TileState state : tiles.values()) {
+            state.staged.values().forEach(TileLoader::deleteAll);
+        }
+        deleteAll(meshes);
+        meshes.clear();
+        tiles.clear();
+    }
+
+    // ---- Render-thread helpers ----
+
+    private void submit(TileKey key, long generation, List<TagFilter> include, List<TagFilter> exclude,
+                        boolean replace, boolean skippable) {
+        Job job = new Job(nextJobId.getAndIncrement(), key, generation, include, exclude, replace, skippable);
+        executor.submit(() -> runJob(job));
+    }
+
+    private List<TileKey> tilesNearestFirst() {
+        TileKey centre = cameraTile;
+        List<TileKey> keys = new ArrayList<>(tiles.keySet());
+        if (centre != null) {
+            keys.sort(Comparator.comparingInt(key -> distanceFromCamera(key, centre)));
+        }
+        return keys;
+    }
+
+    private static int distanceFromCamera(TileKey key, TileKey centre) {
+        return Math.max(Math.abs(key.x() - centre.x()), Math.abs(key.y() - centre.y()));
+    }
+
+    /** Takes meshes off screen and frees them. */
+    private void removeMeshes(List<TileMesh> tileMeshes) {
+        if (tileMeshes.isEmpty()) {
+            return;
+        }
+        Set<TileMesh> toRemove = Collections.newSetFromMap(new IdentityHashMap<>());
+        toRemove.addAll(tileMeshes);
+        meshes.removeIf(toRemove::contains);
+        deleteAll(tileMeshes);
+    }
+
+    private static void deleteAll(List<TileMesh> list) {
+        if (list != null) {
+            list.forEach(TileMesh::delete);
+        }
+    }
+
+    private void forgetWays(List<WayInfo> ways) {
+        for (WayInfo way : ways) {
+            waysByPickId.remove(way.pickId());
+        }
     }
 
     // ---- Worker thread ----
 
-    private void loadTile(TileKey key) {
+    private void runJob(Job job) {
+        TileKey key = job.key();
         // The camera moved away while this tile was queued: skip it.
         // It will be requested again if the camera comes back.
-        if (!isInRange(key)) {
-            requestedTiles.remove(key);
+        if (job.skippable() && !isInRange(key)) {
+            results.add(new Finished(job, List.of(), true));
             return;
         }
+
+        List<WayInfo> ownedWays = new ArrayList<>();
 
         try {
             double minX = key.x() * TILE_SIZE;
@@ -188,16 +417,17 @@ public class TileLoader {
                     Projection.toLon(minX),
                     Projection.toLat(maxY),
                     Projection.toLon(maxX),
-                    TAG_KEYS
+                    job.include(),
+                    job.exclude()
             );
 
             // Vertices are stored relative to the tile's corner to keep floats small.
             Vector3d tileOrigin = new Vector3d(minX, minY, 0.0);
             TileMesh.Builder builder = new TileMesh.Builder(tileOrigin);
-            List<WayInfo> ownedWays = new ArrayList<>();
 
             for (Way way : ways) {
                 if (Thread.currentThread().isInterrupted()) {
+                    forgetWays(ownedWays);
                     return;
                 }
                 // A way crossing tile edges is returned by every tile it touches.
@@ -226,20 +456,21 @@ public class TileLoader {
                 // Hand off a chunk so it can be drawn while the rest of the tile builds.
                 if (builder.wayCount() >= WAYS_PER_CHUNK) {
                     if (!builder.isEmpty()) {
-                        readyMeshes.add(builder.build());
+                        results.add(new Chunk(job, builder.build()));
                     }
                     builder = new TileMesh.Builder(tileOrigin);
                 }
             }
 
             if (!builder.isEmpty()) {
-                readyMeshes.add(builder.build());
+                results.add(new Chunk(job, builder.build()));
             }
 
-            loadedTiles.put(key, new LoadedTile(key, List.copyOf(ownedWays)));
+            results.add(new Finished(job, List.copyOf(ownedWays), false));
         } catch (RuntimeException e) {
             System.err.println("Failed to load tile " + key + ": " + e.getMessage());
-            requestedTiles.remove(key);
+            // Treated like a skip for first loads, so the tile is requested again later.
+            results.add(new Finished(job, List.copyOf(ownedWays), job.skippable()));
         }
     }
 

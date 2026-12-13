@@ -3,6 +3,8 @@ package org.example.engine;
 import org.example.gui.Gui;
 import org.example.gui.SelectionSection;
 import org.example.gui.StatsSection;
+import org.example.gui.TagFilterSection;
+import org.example.tiles.TagCatalog;
 import org.example.render.ShaderProgramCache;
 
 import org.lwjgl.BufferUtils;
@@ -81,6 +83,7 @@ public class Engine {
 
         // After the scene, so ImGui's GLFW callbacks chain onto the scene's mouse callback.
         gui = new Gui(window);
+        gui.getMainPanel().addSection(new TagFilterSection(scene.getTileLoader(), TagCatalog.load()));
         gui.getMainPanel().addSection(new StatsSection(scene, () -> fps));
         gui.getMainPanel().addSection(new SelectionSection(scene.getSelection()));
 

@@ -4,6 +4,7 @@ import org.example.config.AppConfig;
 import org.example.render.PickBuffer;
 import org.example.render.ShaderProgramCache;
 import org.example.render.TileMesh;
+import org.example.tiles.TagFilter;
 import org.example.selection.WayInfo;
 import org.example.selection.WaySelection;
 import org.example.tiles.TileLoader;
@@ -26,10 +27,8 @@ public class Scene {
     ShaderProgramCache shaderProgramCache;
     long window;
     Camera camera;
+    // Loads tiles and owns their batched meshes (one draw call per mesh).
     TileLoader tileLoader;
-
-    // Batched map geometry, one draw call per mesh. Render thread only.
-    List<TileMesh> tileMeshes = new ArrayList<>();
 
     private int tileShader;
     private int tileOffsetLocation;
@@ -86,7 +85,8 @@ public class Scene {
         });
 
         // Tiles around the camera are loaded on background threads from update().
-        tileLoader = new TileLoader();
+        // Starts with the filters from MAP_DEFAULT_TAGS; the GUI can change them.
+        tileLoader = new TileLoader(TagFilter.parseList(AppConfig.MAP_DEFAULT_TAGS));
     }
 
     /** Tells the scene whether the GUI is using the mouse and keyboard this frame. */
@@ -98,9 +98,9 @@ public class Scene {
     public void update(float deltaTime) {
         camera.update(deltaTime, !guiHasMouse, !guiHasKeyboard);
 
-        // Queue tiles that came into range, then add any meshes the workers finished.
+        // Queue tiles that came into range, then apply any work the workers finished.
         tileLoader.update(camera.getPosition());
-        tileLoader.drainReady(tileMeshes);
+        tileLoader.processResults();
     }
 
     public void render() {
@@ -111,7 +111,7 @@ public class Scene {
         frustum.set(projectionView);
 
         visibleMeshes.clear();
-        for (TileMesh mesh : tileMeshes) {
+        for (TileMesh mesh : tileLoader.getMeshes()) {
             if (mesh.isVisible(frustum, cameraPosition)) {
                 visibleMeshes.add(mesh);
             }
@@ -195,16 +195,13 @@ public class Scene {
     }
 
     public int getMeshCount() {
-        return tileMeshes.size();
+        return tileLoader.getMeshes().size();
     }
 
     public void cleanup() {
+        // Also frees the tile meshes.
         tileLoader.shutdown();
         selection.shutdown();
-        for (TileMesh mesh : tileMeshes) {
-            mesh.delete();
-        }
-        tileMeshes.clear();
         pickBuffer.delete();
     }
 

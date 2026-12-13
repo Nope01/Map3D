@@ -3,6 +3,8 @@ package org.example.database;
 
 import org.example.config.AppConfig;
 
+import org.example.tiles.TagFilter;
+
 import java.sql.*;
 import java.util.*;
 
@@ -23,7 +25,8 @@ public class DbAccess {
     }
 
     /**
-     * Gets all ways that intersect a lat/lon rectangle (a tile), with their nodes populated.
+     * Gets all ways that intersect a lat/lon rectangle (a tile) and match any of the
+     * include filters but none of the exclude filters, with their nodes populated.
      * Safe to call from any thread: each call opens its own connection.
      */
     public static List<Way> getAllWaysInBounds(
@@ -31,10 +34,14 @@ public class DbAccess {
             double minLon,
             double maxLat,
             double maxLon,
-            List<String> tagKeys
+            List<TagFilter> include,
+            List<TagFilter> exclude
     ) {
 
         List<Way> ways = new ArrayList<>();
+        if (include.isEmpty()) {
+            return ways;
+        }
 
         try (Connection connection = connectToDB()) {
 
@@ -49,7 +56,8 @@ public class DbAccess {
                     minLon,
                     maxLat,
                     maxLon,
-                    tagKeys
+                    include,
+                    exclude
             );
 
             attachNodes(connection, ways);
@@ -143,9 +151,11 @@ public class DbAccess {
             double minLon,
             double maxLat,
             double maxLon,
-            List<String> tagKeys
+            List<TagFilter> include,
+            List<TagFilter> exclude
     ) throws SQLException {
 
+        List<String> parameters = new ArrayList<>();
         String sql = """
             SELECT
                 w.id,
@@ -166,10 +176,14 @@ public class DbAccess {
                 ST_MakeEnvelope(?, ?, ?, ?, 4326)
             )
 
-            AND w.tags ??| ?
+            AND %s
+            %s
 
             ORDER BY w.id
-            """;
+            """.formatted(
+                tagCondition(include, parameters),
+                exclude.isEmpty() ? "" : "AND NOT " + tagCondition(exclude, parameters)
+        );
 
         try (PreparedStatement stmt = connection.prepareStatement(sql)) {
 
@@ -179,11 +193,33 @@ public class DbAccess {
             stmt.setDouble(3, maxLon);
             stmt.setDouble(4, maxLat);
 
-            // Example: {"highway":"tertiary"}
-            stmt.setArray(5, connection.createArrayOf("text", tagKeys.toArray(new String[0])));
+            for (int i = 0; i < parameters.size(); i++) {
+                stmt.setString(5 + i, parameters.get(i));
+            }
 
             return readWays(stmt);
         }
+    }
+
+    /**
+     * SQL for "the way's tags match any of these filters", e.g.
+     * (w.tags ? 'highway' OR w.tags @> {"amenity":"fuel"}). Both operators can use
+     * the GIN index on tags. Values are bound as parameters, appended in order.
+     */
+    private static String tagCondition(List<TagFilter> filters, List<String> parameters) {
+        StringJoiner joiner = new StringJoiner(" OR ", "(", ")");
+        for (TagFilter filter : filters) {
+            if (filter.matchesAnyValue()) {
+                // ?? is JDBC's escape for PostgreSQL's ? (has key) operator.
+                joiner.add("w.tags ?? ?");
+                parameters.add(filter.key());
+            } else {
+                joiner.add("w.tags @> jsonb_build_object(?::text, ?::text)");
+                parameters.add(filter.key());
+                parameters.add(filter.value());
+            }
+        }
+        return joiner.toString();
     }
 
 
