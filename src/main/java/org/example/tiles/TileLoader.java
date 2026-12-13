@@ -151,6 +151,10 @@ public class TileLoader {
     }
 
     /** The ways owned by a tile, or null if it isn't loaded. */
+    public int getLoadedTileCount() {
+        return loadedTiles.size();
+    }
+
     public LoadedTile getLoadedTile(TileKey key) {
         return loadedTiles.get(key);
     }

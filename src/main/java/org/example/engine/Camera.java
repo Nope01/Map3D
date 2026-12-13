@@ -52,12 +52,29 @@ public class Camera {
         recalculate();
     }
 
-    public void update(float deltaTime) {
+    /**
+     * @param mouseEnabled    False while the GUI has the mouse (no panning).
+     * @param keyboardEnabled False while the GUI has the keyboard (typing in a text box).
+     */
+    public void update(float deltaTime, boolean mouseEnabled, boolean keyboardEnabled) {
         glfwGetCursorPos(window, cursorX, cursorY);
         float mouseDeltaX = (float) cursorX[0] - lastMousePos.x;
         float mouseDeltaY = (float) cursorY[0] - lastMousePos.y;
         lastMousePos.set((float) cursorX[0], (float) cursorY[0]);
 
+        if (keyboardEnabled) {
+            updateKeyboard();
+        }
+
+        // Middle click pan
+        if (mouseEnabled && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS) {
+            moveUp(mouseDeltaY * PAN_SENSITIVITY);
+            moveLeft(mouseDeltaX * PAN_SENSITIVITY);
+        }
+        recalculate();
+    }
+
+    private void updateKeyboard() {
         // Keyboard movement
         if (isKeyPressed(GLFW_KEY_W)) moveForward(MOVE_SPEED);
         if (isKeyPressed(GLFW_KEY_S)) moveBackwards(MOVE_SPEED);
@@ -71,13 +88,6 @@ public class Camera {
         if (isKeyPressed(GLFW_KEY_DOWN)) rotation.x += ROTATE_SPEED;
         if (isKeyPressed(GLFW_KEY_LEFT)) rotation.y += ROTATE_SPEED;
         if (isKeyPressed(GLFW_KEY_RIGHT)) rotation.y -= ROTATE_SPEED;
-
-        // Middle click pan
-        if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS) {
-            moveUp(mouseDeltaY * PAN_SENSITIVITY);
-            moveLeft(mouseDeltaX * PAN_SENSITIVITY);
-        }
-        recalculate();
     }
 
     public void resize(int width, int height) {

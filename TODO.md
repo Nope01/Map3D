@@ -2,7 +2,7 @@
 
 - [x] refactor OSMWayRenderer and PolygonTriangulator to consolidate geometry calculations
 - [x] moving the camera adds new tiles to the list of ways to be rendered
-- [ ] add ImGui to the project, with a main panel for adding UI elements
+- [x] add ImGui to the project, with a main panel for adding UI elements
 - [ ] move the tagKeys stored in TileLoader so that TileLoader gets tags from user input in the GUI
 - [ ] have dropdown lists for key-tag pairs, so when you select from the keys in the first dropdown, only tags that 
  could be paired with the key are displayed

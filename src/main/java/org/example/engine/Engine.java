@@ -1,5 +1,8 @@
 package org.example.engine;
 
+import org.example.gui.Gui;
+import org.example.gui.SelectionSection;
+import org.example.gui.StatsSection;
 import org.example.render.ShaderProgramCache;
 
 import org.lwjgl.BufferUtils;
@@ -23,6 +26,8 @@ public class Engine {
 
     private Scene scene;
     private ShaderProgramCache shaderProgramCache;
+    private Gui gui;
+    private volatile double fps;
 
     public void startEngine() {
         init();
@@ -74,6 +79,11 @@ public class Engine {
         shaderProgramCache = new ShaderProgramCache();
         scene = new Scene(width, height, shaderProgramCache, window);
 
+        // After the scene, so ImGui's GLFW callbacks chain onto the scene's mouse callback.
+        gui = new Gui(window);
+        gui.getMainPanel().addSection(new StatsSection(scene, () -> fps));
+        gui.getMainPanel().addSection(new SelectionSection(scene.getSelection()));
+
         glfwSetFramebufferSizeCallback(window, (window, width, height) -> {
             if (width > 0 && height > 0) {
                 glViewport(0, 0, width, height);
@@ -107,6 +117,9 @@ public class Engine {
             float deltaTime = (time - oldTime) / 1000f;
             oldTime = time;
 
+            // Build the UI first so the scene knows whether the GUI wants input this frame.
+            gui.buildFrame();
+            scene.setGuiCapture(gui.wantsMouse(), gui.wantsKeyboard());
             scene.update(deltaTime);
 
             shaderProgramCache.getShaderMap().values().forEach(shader -> {
@@ -119,6 +132,7 @@ public class Engine {
             });
 
             scene.render();
+            gui.render();
 
             glfwSwapBuffers(window);
             glfwPollEvents();
@@ -127,7 +141,7 @@ public class Engine {
             framesSinceStats++;
             long statsElapsed = time - statsStartTime;
             if (statsElapsed >= 1000) {
-                float fps = framesSinceStats * 1000f / statsElapsed;
+                fps = framesSinceStats * 1000.0 / statsElapsed;
                 glfwSetWindowTitle(window, String.format(
                         "Map 3D - %.0f FPS - meshes drawn %d / %d",
                         fps, scene.getMeshesDrawnLastFrame(), scene.getMeshCount()));
@@ -138,6 +152,7 @@ public class Engine {
     }
 
     private void cleanup() {
+        gui.dispose();
         scene.cleanup();
         glfwDestroyWindow(window);
         glfwTerminate();

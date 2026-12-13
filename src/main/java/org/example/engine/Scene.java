@@ -43,6 +43,9 @@ public class Scene {
     private final WaySelection selection = new WaySelection();
     // Set by the mouse callback, consumed in render() after the pick pass.
     private boolean clickPending;
+    // Set each frame from the GUI: while it has the mouse or keyboard, the map ignores them.
+    private boolean guiHasMouse;
+    private boolean guiHasKeyboard;
 
     private final FrustumIntersection frustum = new FrustumIntersection();
     private final Matrix4f projectionView = new Matrix4f();
@@ -86,8 +89,14 @@ public class Scene {
         tileLoader = new TileLoader();
     }
 
+    /** Tells the scene whether the GUI is using the mouse and keyboard this frame. */
+    public void setGuiCapture(boolean mouse, boolean keyboard) {
+        guiHasMouse = mouse;
+        guiHasKeyboard = keyboard;
+    }
+
     public void update(float deltaTime) {
-        camera.update(deltaTime);
+        camera.update(deltaTime, !guiHasMouse, !guiHasKeyboard);
 
         // Queue tiles that came into range, then add any meshes the workers finished.
         tileLoader.update(camera.getPosition());
@@ -131,7 +140,8 @@ public class Scene {
         // Cursor position is in window coordinates; the framebuffer may be larger (high DPI).
         glfwGetCursorPos(window, cursorX, cursorY);
         glfwGetWindowSize(window, windowWidth, windowHeight);
-        boolean cursorInWindow = windowWidth[0] > 0 && windowHeight[0] > 0;
+        // Over the GUI the cursor isn't pointing at the map.
+        boolean cursorInWindow = !guiHasMouse && windowWidth[0] > 0 && windowHeight[0] > 0;
 
         if (cursorInWindow) {
             int pixelX = (int) (cursorX[0] * pickBuffer.getWidth() / windowWidth[0]);
