@@ -1,5 +1,6 @@
 package org.example.engine;
 
+import org.example.config.AppConfig;
 import org.example.render.PickBuffer;
 import org.example.render.ShaderProgramCache;
 import org.example.render.TileMesh;
@@ -60,11 +61,8 @@ public class Scene {
     }
 
     private void setupScene(int width, int height) {
-        double lat = -33.814215364215464;
-        double lon = 151.16991217659032;
-
         camera = new Camera(width, height, window);
-        camera.moveTo(lat, lon, 4000);
+        camera.moveTo(AppConfig.START_LAT, AppConfig.START_LON, AppConfig.START_ALTITUDE);
 
         // Look uniforms up once instead of every draw.
         tileShader = shaderProgramCache.getShader("tile");

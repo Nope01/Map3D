@@ -1,23 +1,19 @@
 
 package org.example.database;
 
+import org.example.config.AppConfig;
+
 import java.sql.*;
 import java.util.*;
 
 public class DbAccess {
-
-    public static String url =
-            "jdbc:postgresql://localhost:5432/Australia";
-
-    public static String user = "postgres";
-    public static String password = "nope";
 
     private static final int NODE_BATCH_SIZE = 10000;
 
     public static Connection connectToDB() {
 
         try {
-            return DriverManager.getConnection(url, user, password);
+            return DriverManager.getConnection(AppConfig.DB_URL, AppConfig.DB_USER, AppConfig.DB_PASSWORD);
 
         } catch (SQLException e) {
             System.err.println("Connection failed: " + e.getMessage());
