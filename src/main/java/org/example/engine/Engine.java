@@ -140,17 +140,6 @@ public class Engine {
             glfwSwapBuffers(window);
             glfwPollEvents();
 
-            // Once a second: FPS and how many meshes survived frustum culling.
-            framesSinceStats++;
-            long statsElapsed = time - statsStartTime;
-            if (statsElapsed >= 1000) {
-                fps = framesSinceStats * 1000.0 / statsElapsed;
-                glfwSetWindowTitle(window, String.format(
-                        "Map 3D - %.0f FPS - meshes drawn %d / %d",
-                        fps, scene.getMeshesDrawnLastFrame(), scene.getMeshCount()));
-                statsStartTime = time;
-                framesSinceStats = 0;
-            }
         }
     }
 
